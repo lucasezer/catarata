@@ -1,0 +1,89 @@
+# Catarata
+
+A small CUDA inference engine for one model on one card: [NVIDIA Nemotron-Labs Cascade 3 30B-A3B](https://huggingface.co/nvidia/Nemotron-Labs-Cascade-3-30B-A3B) on a 24 GB RTX 3090.
+
+"Catarata" is Portuguese for a large waterfall. [Leia em português](LEIAME.md).
+
+- Written from scratch in CUDA C++, with the CUDA runtime as its only library. No ggml or llama.cpp code.
+- Mamba-2, mixture of experts and attention, with the whole model in VRAM.
+- 1M tokens of context.
+- OpenAI-compatible server: streaming, thinking, tool calls, sampling on the GPU, conversation cache.
+- Its own 4/8-bit weight format and the quantizer that writes it from NVIDIA's BF16 files.
+
+Code comments and names are in Portuguese.
+
+## Measured
+
+One RTX 3090 (PCIe 4.0 x4), Windows 11, CUDA 12.8, `oito` variant.
+
+| | |
+|---|---|
+| Writing, no speculative decoding | 220-231 tok/s |
+| Reading, 42K-token prompt | about 3,250 tok/s |
+| Reading, 100K-token prompt | about 2,170 tok/s |
+| VRAM with 1M context allocated | 21.4 GB |
+| Longest conversation run so far | 113K tokens |
+
+Compared with the original BF16 weights on 11,234 tokens that were not used for calibration: KL divergence 0.022, same first choice 94.3% of the time, loss 1.414 against 1.412.
+
+## Limits
+
+- Only tested on one RTX 3090 under Windows. The kernels are built for `sm_86`, and the code uses Windows calls in a few places. There is no Linux build yet.
+- It needs a 24 GB card. Experts are not offloaded to the CPU.
+- One request runs at a time. The others wait in a queue.
+- Text only.
+- The model can think for a very long time. The server cuts exact repetition loops, but not long reasoning in general.
+
+## Build
+
+You need Visual Studio 2022 (C++ tools), the CUDA Toolkit 12.8 and Python 3 with `numpy`, `tokenizers` and `jinja2`.
+
+```bat
+motor\compila.bat
+quantiza\compila.bat
+```
+
+## Get the weights
+
+This repository has no weights. The commands below download NVIDIA's files (63 GB) at a fixed revision, check their hashes, and write the 4/8-bit version.
+
+```bat
+python quantiza\baixa.py nvidia/Nemotron-Labs-Cascade-3-30B-A3B 382ac0c782af4bf77e1648df08cbfd219b99dcf1 pesos\original-bf16
+python quantiza\plano.py pesos\catarata-q4 catarata.plano
+quantiza\quant.exe catarata.plano
+```
+
+Copy `tokenizer.json` and `chat_template.jinja` from `pesos\original-bf16` to a folder named `modelo`.
+
+The KL number above comes from weights made with an extra step, `--importancia`, which weighs each input column by how much real text uses it. Without that step the KL was 0.025. To do it, build the engine with `motor\compila.bat exe`, run the original model over your own token ids, and convert the result:
+
+```bat
+(echo out_folder & type ids.txt) | motor\catarata.exe pesos\original-bf16 original 20480 GPU-uuid
+python quantiza\importancia.py out_folder\importancia.bin importancia.safetensors <number of tokens>
+python quantiza\plano.py pesos\catarata-q4 catarata.plano --importancia importancia.safetensors
+```
+
+`ids.txt` holds the token count followed by the ids, separated by spaces. The folder must exist. The weight format is described in [docs/FORMATO.md](docs/FORMATO.md) (Portuguese).
+
+## Run
+
+```bat
+nvidia-smi -L
+python servidor\servidor.py --placa GPU-uuid
+```
+
+The API is at `http://127.0.0.1:18070/v1`, model name `cascade-3`. It has no authentication, so keep it on `127.0.0.1`.
+
+## Tests
+
+```bat
+python testes\testa_separador.py
+python testes\testa_servidor.py
+python testes\testa_sorteio.py GPU-uuid
+```
+
+The second one needs the server running. The third needs it stopped.
+
+## Model license
+
+The weights belong to NVIDIA and follow the [OpenMDW 1.1 license](https://openmdw.ai/license/1-1/).

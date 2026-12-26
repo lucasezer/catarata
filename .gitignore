@@ -1,0 +1,10 @@
+pesos/
+modelo/
+*.dll
+*.exe
+*.exp
+*.lib
+*.bin
+*.log
+*.plano
+__pycache__/
