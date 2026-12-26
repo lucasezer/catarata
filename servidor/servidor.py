@@ -9,7 +9,7 @@ B = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ap = argparse.ArgumentParser(); ap.add_argument("--placa", required=True); ap.add_argument("--host", default="127.0.0.1"); ap.add_argument("--porta", type=int, default=18070); ap.add_argument("--contexto", type=int, default=1048576)
 ap.add_argument("--pesos", default=B + "/pesos/catarata-q4"); ap.add_argument("--variante", default="oito"); ap.add_argument("--dll", default=B + "/motor/catarata.dll"); ap.add_argument("--modelo", default=B + "/modelo"); ap.add_argument("--nome", default="cascade-3"); ap.add_argument("--ram", type=float, default=6.0); ap.add_argument("--lote", type=int, default=8)
 A = ap.parse_args() if __name__ == "__main__" else None
-FIM = {2, 11}
+FIM = {2, 11}; INVALIDO = -1
 
 
 class Erro(Exception):
@@ -198,7 +198,9 @@ class Motor:
             while True:
                 k = s.d.cm_gera(b, s.lote, mx - g)
                 if not k: r["motivo"] = "length"; break
-                v = b[:min(k, mx - g)]; t2 = t2 or time.perf_counter(); f = next((i for i, z in enumerate(v) if z in FIM), None); v = v if f is None else v[:f]; g += len(v) + (f is not None); r["output_tokens"] = g; r["decode_ms"] = (time.perf_counter() - t1) * 1e3; r["ttft_ms"] = (t2 - t0) * 1e3
+                v = b[:min(k, mx - g)]; t2 = t2 or time.perf_counter(); f = next((i for i, z in enumerate(v) if z in FIM), None); v = v if f is None else v[:f]
+                if INVALIDO in v: r["motivo"] = "invalido"; raise Erro("o motor produziu números inválidos; confira os pesos e a placa", 500)
+                g += len(v) + (f is not None); r["output_tokens"] = g; r["decode_ms"] = (time.perf_counter() - t1) * 1e3; r["ttft_ms"] = (t2 - t0) * 1e3
                 if v: yield v
                 if f is not None: r["motivo"] = "stop"; break
                 if p.get("parar"): break
@@ -353,6 +355,9 @@ class Atende(BaseHTTPRequestHandler):
             manda({**base, "choices": [{"index": 0, "delta": {}, "finish_reason": motivo()}]})
             if (c.get("stream_options") or {}).get("include_usage"): manda({**base, "choices": [], "usage": s._uso(p["r"])})
             manda("[DONE]"); s.wfile.write(b"0\r\n\r\n"); s.wfile.flush()
+        except Erro as e:
+            if not aberto: raise
+            manda({"error": {"message": str(e), "type": "server_error"}}); s.wfile.write(b"0\r\n\r\n"); s.wfile.flush()
         except (BrokenPipeError, ConnectionError, OSError): s.close_connection = True
         finally: g.close()
 

@@ -33,7 +33,9 @@ __global__ __launch_bounds__(256) void k_melhor(const float2* b,Est* e){ __share
   if(!(i&31)) s[i>>5]=make_float2(m,__int_as_float(id)); __syncthreads();
   if(!i){ for(int k=0;k<8;k++){ int ti=__float_as_int(s[k].y); if(s[k].x>m||(s[k].x==m&&ti<id)){m=s[k].x;id=ti;} } e->id=id; e->M=m; e->z=0; } }
 __global__ __launch_bounds__(256) void k_soma(const float* lg,Est* e){ int i=blockIdx.x*256+threadIdx.x; float M=e->M,s=0; for(int k=0;k<4;k++) s+=expf(lg[i*4+k]-M); s=wsum(s); if(!(threadIdx.x&31)) atomicAdd(&e->z,s); }
-__global__ void k_anda(const float* lg,Est* e,int* seq,int perda){ int p=e->pos+1; if(p<e->np){ if(perda) e->perda+=double(logf(e->z)+e->M-lg[seq[p]]); } else seq[p]=e->id; e->token=seq[p]; e->pos=p; }
+constexpr int INVALIDO=-1;   // no lugar do token: a passada nao deu numeros validos. Quantizar NaN da zero, entao o sinal e logit 0 (ou nao finito) nos dois tokens de fim
+GI bool ruim(float v){ return v==0.f||!isfinite(v); }
+__global__ void k_anda(const float* lg,Est* e,int* seq,int perda){ int p=e->pos+1; if(p<e->np){ if(perda) e->perda+=double(logf(e->z)+e->M-lg[seq[p]]); e->token=seq[p]; } else { seq[p]=ruim(lg[2])&&ruim(lg[11])?INVALIDO:e->id; e->token=e->id; } e->pos=p; }
 // ---------- sorteio na placa: histograma da distancia ate o mais provavel -> corte do top-p -> ruido de Gumbel e maior soma
 GI uint32_t mist(uint32_t a,uint32_t b,uint32_t c){ uint32_t x=a*0x9e3779b1u^b*0x85ebca77u^c*0xc2b2ae3du; for(int r=0;r<3;r++){ x^=x>>16; x*=0x7feb352du; x^=x>>15; x+=a^(b<<7)^(c<<13); x*=0x846ca68bu; } return x^(x>>16); }
 __global__ __launch_bounds__(256) void k_faixas(const float* lg,const Est* e,const Par* p,float2* hist){ int i=blockIdx.x*256+threadIdx.x; float M=e->M,it=p->inv_t; for(int k=0;k<4;k++){ float d=(M-lg[i*4+k])*it; if(d<32.f){ int b=int(d*(NBIN/32.f)); b=b>=NBIN?NBIN-1:b; atomicAdd(&hist[b].x,expf(-d)); atomicAdd(&hist[b].y,1.f); } } }

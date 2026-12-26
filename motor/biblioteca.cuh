@@ -21,7 +21,7 @@ API int cm_abre(const char* dir,const char* var,long long ctx,const char* placa,
 API int cm_prompt(const int* ids,int n){ prompt.assign(ids,ids+n); nprompt=n; gerados=0; nfila=0; int l=comum(ativa.t,prompt),r=melhor(ativa,l,n-1); Conversa* fonte=nullptr; int lm=l; for(auto& c:guardadas){ int x=comum(c.t,prompt),y=melhor(c,x,n-1); if(y>r+256){ r=y; fonte=&c; lm=x; } }
   if(fonte){ Conversa c=std::move(*fonte); guardadas.remove_if([&](const Conversa& x){ return &x==fonte; }); guarda_ativa(); copia_kv(c.kv,c.kvn,true); c.kv.clear(); c.kv.shrink_to_fit(); ativa=std::move(c); }
   else if((int)ativa.t.size()-l>2048) guarda_ativa();                      // outra conversa vai passar por cima: guarda esta
-  l=lm; ativa.f.erase(std::remove_if(ativa.f.begin(),ativa.f.end(),[&](const Foto& f){ return f.pos>l; }),ativa.f.end()); ativa.t.resize(std::min<size_t>(ativa.t.size(),l)); marca=l;
+  l=lm; ativa.f.erase(std::remove_if(ativa.f.begin(),ativa.f.end(),[&](const Foto& f){ return f.pos>r; }),ativa.f.end()); ativa.t.resize(std::min<size_t>(ativa.t.size(),l)); marca=l;
   if(r){ for(auto& f:ativa.f) if(f.pos==r) copia_estado(f.d.get(),true,cudaMemcpyHostToDevice); } else for(auto& c:L) if(c.t=='M'){ CK(cudaMemsetAsync(c.hist,0,MC*16,st)); CK(cudaMemsetAsync(c.S,0,size_t(MI)*512,st)); }
   CK(cudaStreamSynchronize(st)); feito=r; return r; }
 // le mais um bloco; devolve a posicao. Fotos: onde este pedido se separou do anterior, a cada 8192 tokens e no fim
@@ -31,7 +31,8 @@ API int cm_comeca(float temp,float top_p,int top_k,float min_p,unsigned semente)
 // devolve o lote mais antigo e ja deixa o seguinte rodando
 API int cm_gera(int* saida,int k,int resta){ if(!nfila) return 0; int na=0; for(int i=0;i<nfila;i++) na+=fila[i].k; if(resta>na&&nprompt+gerados+na+k+2<CAP) lanca(std::min(k,resta-na)); Lt f=fila[0]; CK(cudaEventSynchronize(f.ev)); memcpy(saida,f.saida,f.k*4); ativa.t.resize(nprompt+gerados); if(!gerados) ativa.t=prompt; for(int i=0;i<f.k;i++) ativa.t.push_back(saida[i]); gerados+=f.k; fila[0]=fila[1]; fila[1]=f; nfila--; return f.k; }
 // fim: so os primeiros n gerados valem. Guarda a foto mais nova que nao passou deles
-API int cm_fim(int n){ CK(cudaStreamSynchronize(st)); nfila=0; if(n>gerados) n=gerados; int tot=nprompt+n; if((int)ativa.t.size()>tot) ativa.t.resize(tot); int b=-1; for(int i=0;i<4;i++) if(bpos[i]>=0&&bpos[i]<=tot&&(b<0||bpos[i]>bpos[b])) b=i; if(b>=0&&bpos[b]>nprompt+64){ copia_estado(banco[b],true,cudaMemcpyDeviceToDevice); foto(ativa,bpos[b]); } return tot; }
+API int cm_fim(int n){ CK(cudaStreamSynchronize(st)); nfila=0; if(std::find(ativa.t.begin(),ativa.t.end(),INVALIDO)!=ativa.t.end()){ ativa=Conversa{}; return 0; }   // nada desta conversa serve
+  if(n>gerados) n=gerados; int tot=nprompt+n; if((int)ativa.t.size()>tot) ativa.t.resize(tot); int b=-1; for(int i=0;i<4;i++) if(bpos[i]>=0&&bpos[i]<=tot&&(b<0||bpos[i]>bpos[b])) b=i; if(b>=0&&bpos[b]>nprompt+64){ copia_estado(banco[b],true,cudaMemcpyDeviceToDevice); foto(ativa,bpos[b]); } return tot; }
 // logits exatos depois do pedido (so para testes; chame cm_prompt de novo em seguida)
 API int cm_logits(float* v){ Est e{}; e.pos=nprompt-1; e.np=nprompt; e.token=prompt[nprompt-1]; CK(cudaMemcpy(B.ct,&e,sizeof e,cudaMemcpyHostToDevice)); CK(cudaGraphLaunch(GG,st)); CK(cudaStreamSynchronize(st)); CK(cudaMemcpy(v,B.lv,size_t(VOC)*4,cudaMemcpyDeviceToHost)); return VOC; }
 API long long cm_info(int q){ if(q==0) return (long long)ativa.t.size(); if(q==1) return (long long)guardadas.size(); if(q==2){ size_t s=ativa.f.size()*FOTO; for(auto& c:guardadas) s+=peso(c); return (long long)(s>>20); } if(q==3) return CAP; return -1; }

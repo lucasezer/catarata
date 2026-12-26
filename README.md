@@ -80,9 +80,10 @@ The API is at `http://127.0.0.1:18070/v1`, model name `cascade-3`. It has no aut
 python testes\testa_separador.py
 python testes\testa_servidor.py
 python testes\testa_sorteio.py GPU-uuid
+python testes\testa_retomada.py GPU-uuid
 ```
 
-The second one needs the server running. The third needs it stopped.
+The second one needs the server running. The last two need it stopped.
 
 ## License
 
