@@ -32,4 +32,4 @@ Contra os pesos BF16 originais, em 11.234 tokens que não entraram na calibraç�
 
 Como compilar, gerar os pesos, rodar e testar: veja o [README](README.md). O formato dos pesos está em [docs/FORMATO.md](docs/FORMATO.md).
 
-Os pesos são da NVIDIA e seguem a licença [OpenMDW 1.1](https://openmdw.ai/license/1-1/).
+O código está sob a [licença MIT](LICENSE). Os pesos são da NVIDIA e seguem a licença [OpenMDW 1.1](https://openmdw.ai/license/1-1/).

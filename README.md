@@ -84,6 +84,6 @@ python testes\testa_sorteio.py GPU-uuid
 
 The second one needs the server running. The third needs it stopped.
 
-## Model license
+## License
 
-The weights belong to NVIDIA and follow the [OpenMDW 1.1 license](https://openmdw.ai/license/1-1/).
+The code is under the [MIT license](LICENSE). The weights belong to NVIDIA and follow the [OpenMDW 1.1 license](https://openmdw.ai/license/1-1/).
