@@ -12,6 +12,10 @@ A small CUDA inference engine for one model on one card: [NVIDIA Nemotron-Labs C
 
 Code comments and names are in Portuguese.
 
+![A rotating voxel pagoda](docs/pagoda.gif)
+
+*A page the model wrote on this engine, from the voxel pagoda prompt described in [Thinking limit](#thinking-limit). It is the best of six runs; four of the six pages worked.*
+
 ## Measured
 
 One RTX 3090 (PCIe 4.0 x4), Windows 11, CUDA 12.8, `oito` variant.
@@ -100,6 +104,18 @@ Measured with the voxel pagoda prompt from that discussion, coding tools, temper
 | Limit of 4,096, whole task | 3 of 3 runs wrote a complete page in 3 to 5 minutes; 2 of the 3 pages worked |
 
 These are few runs, with a small simulated agent that stops after 14 steps.
+
+How the thinking is closed matters. Seven reasonings that reached the limit on the pagoda prompt, each closed in five ways and sampled 8 times, plus eight simple questions asked with the same tools available:
+
+| Close | No reply at all | Tool call on a simple question |
+|---|---|---|
+| `</think>` | 31 of 56 | 3 of 64 |
+| newline, `</think>` | 31 of 56 | 1 of 16 |
+| blank line, `</think>` | 21 of 56 | 1 of 16 |
+| `</think>`, newline | 0 of 56 | 51 of 64 |
+| sentence, `</think>` (used here) | 0 of 56 | 1 of 64 |
+
+This only shows how the reply starts (64 tokens at most), not whether the work is good. To repeat it, see `testes/compara_fecho.py`.
 
 ## Tests
 
