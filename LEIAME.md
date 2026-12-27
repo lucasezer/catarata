@@ -32,4 +32,6 @@ Contra os pesos BF16 originais, em 11.234 tokens que não entraram na calibraç�
 
 Como compilar, gerar os pesos, rodar e testar: veja o [README](README.md). O formato dos pesos está em [docs/FORMATO.md](docs/FORMATO.md).
 
+Também dá para converter uma versão de 4 bits que já exista no formato W4A16 do vLLM (19 GB para baixar, em vez de 63), com `quantiza\converte.py`. Fica um pouco menos fiel ao original: KL 0,096 em vez de 0,022. GGUF não serve.
+
 O código está sob a [licença MIT](LICENSE). Os pesos são da NVIDIA e seguem a licença [OpenMDW 1.1](https://openmdw.ai/license/1-1/).

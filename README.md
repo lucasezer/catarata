@@ -65,6 +65,17 @@ python quantiza\plano.py pesos\catarata-q4 catarata.plano --importancia importan
 
 `ids.txt` holds the token count followed by the ids, separated by spaces. The folder must exist. The weight format is described in [docs/FORMATO.md](docs/FORMATO.md) (Portuguese).
 
+### Or convert an existing 4-bit version
+
+`quantiza\converte.py` converts a version of this model that is already in the `compressed-tensors` W4A16 format used by vLLM: symmetric 4-bit integers in groups of 64. The 4-bit weights are kept as they are, and matrices the source stores in BF16 become 8-bit. The download is about 19 GB instead of 63 GB:
+
+```bat
+python quantiza\baixa.py QubridAI/Nemotron-Labs-Cascade-3-30B-A3B-W4A16 d6ba50c0cbfd4cb1d50c30569bb9fe0d29cbcda0 pesos\w4a16
+python quantiza\converte.py pesos\w4a16 pesos\catarata-w4a16
+```
+
+Then start the server with `--pesos pesos\catarata-w4a16`. The result is further from the original model: KL 0.096 for that version, against 0.022 for the weights made with the steps above. GGUF files and other group sizes are not supported.
+
 ## Run
 
 ```bat
