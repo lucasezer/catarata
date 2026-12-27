@@ -28,7 +28,7 @@ Contra os pesos BF16 originais, em 11.234 tokens que não entraram na calibraç�
 - Precisa de uma placa de 24 GB. Os especialistas não vão para a CPU.
 - Um pedido por vez; os outros esperam na fila.
 - Só texto.
-- O modelo pode pensar por muito tempo. O servidor corta repetições exatas, mas não o raciocínio longo em geral.
+- O modelo pode pensar por muito tempo. O servidor encerra o raciocínio em 8.192 tokens e faz o modelo responder. Mude com `--raciocinio N` ou, em cada pedido, com `reasoning_budget_tokens` (`0` = sem limite). O modelo ainda erra no que escreve.
 
 Como compilar, gerar os pesos, rodar e testar: veja o [README](README.md). O formato dos pesos está em [docs/FORMATO.md](docs/FORMATO.md).
 

@@ -32,7 +32,7 @@ Compared with the original BF16 weights on 11,234 tokens that were not used for 
 - It needs a 24 GB card. Experts are not offloaded to the CPU.
 - One request runs at a time. The others wait in a queue.
 - Text only.
-- The model can think for a very long time. The server cuts exact repetition loops, but not long reasoning in general.
+- The model can think for a very long time. The server limits it (see [Thinking limit](#thinking-limit)), but the model still makes mistakes in what it writes.
 
 ## Build
 
@@ -74,16 +74,33 @@ python servidor\servidor.py --placa GPU-uuid
 
 The API is at `http://127.0.0.1:18070/v1`, model name `cascade-3`. It has no authentication, so keep it on `127.0.0.1`.
 
+## Thinking limit
+
+With tools, this model can think until it runs out of tokens and never act. [Others report it](https://huggingface.co/nvidia/Nemotron-Labs-Cascade-3-30B-A3B/discussions/10) with the original weights too. The server stops the thinking after 8,192 tokens, lets the line end, adds one closing sentence and has the model go on to its answer or tool call. It also cuts exact repetition earlier.
+
+Change it for the server with `--raciocinio N`, or for one request with `reasoning_budget_tokens` (`thinking_token_budget` and `thinking_budget` also work). `0` means no limit.
+
+Measured with the voxel pagoda prompt from that discussion, coding tools, temperature 1:
+
+| | |
+|---|---|
+| No limit, first action | one run reached 65,536 tokens with no action, the other took 55,639 tokens |
+| Limit of 8,192, whole task | 3 of 3 runs wrote a complete page in about 4 minutes; 2 of the 3 pages worked |
+| Limit of 4,096, whole task | 3 of 3 runs wrote a complete page in 3 to 5 minutes; 2 of the 3 pages worked |
+
+These are few runs, with a small simulated agent that stops after 14 steps.
+
 ## Tests
 
 ```bat
 python testes\testa_separador.py
+python testes\testa_limite.py
 python testes\testa_servidor.py
 python testes\testa_sorteio.py GPU-uuid
 python testes\testa_retomada.py GPU-uuid
 ```
 
-The second one needs the server running. The last two need it stopped.
+The first two do not use the card. `testa_servidor.py` needs the server running, and the last two need it stopped.
 
 ## License
 

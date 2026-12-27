@@ -7,7 +7,7 @@ from jinja2.sandbox import ImmutableSandboxedEnvironment
 from tokenizers import Tokenizer
 B = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ap = argparse.ArgumentParser(); ap.add_argument("--placa", required=True); ap.add_argument("--host", default="127.0.0.1"); ap.add_argument("--porta", type=int, default=18070); ap.add_argument("--contexto", type=int, default=1048576)
-ap.add_argument("--pesos", default=B + "/pesos/catarata-q4"); ap.add_argument("--variante", default="oito"); ap.add_argument("--dll", default=B + "/motor/catarata.dll"); ap.add_argument("--modelo", default=B + "/modelo"); ap.add_argument("--nome", default="cascade-3"); ap.add_argument("--ram", type=float, default=6.0); ap.add_argument("--lote", type=int, default=8)
+ap.add_argument("--pesos", default=B + "/pesos/catarata-q4"); ap.add_argument("--variante", default="oito"); ap.add_argument("--dll", default=B + "/motor/catarata.dll"); ap.add_argument("--modelo", default=B + "/modelo"); ap.add_argument("--nome", default="cascade-3"); ap.add_argument("--ram", type=float, default=6.0); ap.add_argument("--lote", type=int, default=8); ap.add_argument("--raciocinio", type=int, default=8192, help="maximo de tokens de raciocinio por resposta (0 = sem limite); cada pedido pode mudar com reasoning_budget_tokens")
 A = ap.parse_args() if __name__ == "__main__" else None
 FIM = {2, 11}; INVALIDO = -1
 
@@ -223,9 +223,11 @@ def opcoes(c):
     pr = c.get("stop"); pr = [pr] if isinstance(pr, str) else pr or []
     if not isinstance(pr, list) or not all(isinstance(x, str) for x in pr): raise Erro("'stop' precisa ser texto ou lista de textos")
     mx = c.get("max_completion_tokens") if c.get("max_completion_tokens") is not None else c.get("max_tokens"); mx = 1 << 30 if mx is None or (isinstance(mx, int) and mx < 0) else num({"max_tokens": mx}, "max_tokens", 0, 1, 1 << 30, int)
-    sm = c.get("seed"); return dict(max=mx, temp=num(c, "temperature", 1.0, 0, 5), top_p=num(c, "top_p", 0.95, 0.001, 1), top_k=max(0, num(c, "top_k", 0, -1, VOCAB, int)), min_p=num(c, "min_p", 0.0, 0, 1), semente=(int(sm) if isinstance(sm, int) else random.getrandbits(32)) & 0xffffffff, paradas=[x for x in pr if x])
+    sm = c.get("seed"); return dict(max=mx, temp=num(c, "temperature", 1.0, 0, 5), top_p=num(c, "top_p", 0.95, 0.001, 1), top_k=max(0, num(c, "top_k", 0, -1, VOCAB, int)), min_p=num(c, "min_p", 0.0, 0, 1), raciocinio=next((num(c, k, 0, 0, 1 << 30, int) for k in LIMITE if c.get(k) is not None), A.raciocinio), semente=(int(sm) if isinstance(sm, int) else random.getrandbits(32)) & 0xffffffff, paradas=[x for x in pr if x])
 
 
+LIMITE = ("reasoning_budget_tokens", "thinking_token_budget", "thinking_budget_tokens", "thinking_budget")      # nomes usados por outros servidores
+CHEGA = "\n\nI have thought about this long enough. I will stop here and give my final answer now, using what I already have.\n"
 VOCAB = 131072
 DESLIGA = {"off", "none", "false", "disabled", "0", "minimal"}
 
@@ -276,7 +278,7 @@ class Atende(BaseHTTPRequestHandler):
             if not isinstance(v, tuple): saida += v
         s._json(200, {"id": "cmpl-" + uuid.uuid4().hex, "object": "text_completion", "created": int(time.time()), "model": A.nome, "choices": [{"index": 0, "text": X.t.decode(saida, skip_special_tokens=False), "finish_reason": "length" if p["r"]["motivo"] == "length" else "stop"}], "usage": s._uso(p["r"])})
 
-    def _uso(s, r): return {"prompt_tokens": r["prompt_tokens"], "completion_tokens": r["output_tokens"], "total_tokens": r["prompt_tokens"] + r["output_tokens"], "prompt_tokens_details": {"cached_tokens": r.get("reused", 0)}}
+    def _uso(s, r): return {"prompt_tokens": r["prompt_tokens"], "completion_tokens": r["output_tokens"], "total_tokens": r["prompt_tokens"] + r["output_tokens"], "prompt_tokens_details": {"cached_tokens": r.get("reused", 0)}, "completion_tokens_details": {"reasoning_tokens": r.get("reasoning_tokens", 0)}}
 
     def _chat(s, c):
         kw = dict(c.get("chat_template_kwargs") or {}) if isinstance(c.get("chat_template_kwargs"), dict) else {}; pensar = kw.pop("enable_thinking", None); ef = c.get("reasoning_effort") or kw.pop("reasoning_effort", None)
@@ -297,29 +299,33 @@ class Atende(BaseHTTPRequestHandler):
         def passos():
             """Gera em etapas: normalmente uma so. Continua quando o raciocinio acabou sem resposta (vazio ou laco) ou quando uma ferramenta e obrigatoria."""
             nonlocal g
-            laco = Laco() if c.get("loop_guard", True) else None; atual, q, usados, forcar, primeiro = ids, p, 0, obriga, None
+            laco = Laco() if c.get("loop_guard", True) else None; atual, q, usados, forcar, primeiro = ids, p, 0, obriga, None; teto = p["raciocinio"]; pensou = fechos = 0
             if forcar and sep.modo == "texto":
                 atual = ids + X.ids(forcar); g = M.gera(atual, q, s.vivo)
                 for x in sep.poe(forcar): yield x
                 forcar = None
             while True:
-                ped = Pedacos(X.t); tudo = []; corta = False
+                ped = Pedacos(X.t); tudo = []; corta = cheio = False
                 for v in g:
                     if isinstance(v, tuple):
                         if primeiro is None: yield ("lendo", v)
                         continue
                     if forcar and sep.modo == "raciocinio" and X.fecha in v: v = v[:v.index(X.fecha) + 1]; corta = True
-                    tudo += v
-                    for x in sep.poe(ped.poe(v)): yield x
+                    tudo += v; novo = ped.poe(v); pensou += len(v) if sep.modo == "raciocinio" else 0
+                    for x in sep.poe(novo): yield x
                     if sep.acabou or corta: q["parar"] = True
+                    elif teto and pensou >= teto and sep.modo == "raciocinio":
+                        if "\n" in novo or pensou >= teto + 128: q["parar"] = cheio = True      # termina a linha antes de fechar
                     elif laco and sep.modo == "raciocinio" and laco.poe(v): q["parar"] = True; laco = None; M.tot["loops_cut"] = M.tot.get("loops_cut", 0) + 1; print(f"[laço] raciocínio repetido, fechado em {len(tudo)} tokens", flush=True)
                 r = q["r"]; usados += r["output_tokens"]; primeiro = primeiro or r; pensando = sep.modo == "raciocinio"
-                if sep.acabou or r["motivo"] != "stop" or usados + 16 >= p["max"] or not (pensando or corta): break
+                fechos += cheio
+                if sep.acabou or r["motivo"] != "stop" or usados + 16 >= p["max"] or not (pensando or corta) or fechos > 3: break
+                if cheio: M.tot["budget_cut"] += 1; print(f"[limite] raciocínio fechado em {pensou} tokens", flush=True)
                 for x in sep.poe(ped.poe([], True)): yield x
-                resto = "\n" + forcar if forcar else ""; mais = ([X.fecha] if pensando else []) + (X.ids(resto) if resto else [])
-                for x in sep.poe(("</think>" if pensando else "") + resto): yield x
+                resto = "\n" + forcar if forcar else ""; chega = CHEGA if cheio and pensando else ""; mais = X.ids(chega) + ([X.fecha] if pensando else []) + (X.ids(resto) if resto else [])
+                for x in sep.poe(chega + ("</think>" if pensando else "") + resto): yield x
                 atual = atual + tudo + mais; usados += len(mais); forcar = None; q = {**p, "max": p["max"] - usados, "parar": False}; g = M.gera(atual, q, s.vivo)
-            p["r"] = {**r, "prompt_tokens": primeiro["prompt_tokens"], "reused": primeiro.get("reused", 0), "output_tokens": usados}
+            p["r"] = {**r, "prompt_tokens": primeiro["prompt_tokens"], "reused": primeiro.get("reused", 0), "output_tokens": usados, "reasoning_tokens": min(pensou, usados)}
             for x in sep.poe(ped.poe([], True), True): yield x
 
         def motivo(): return "tool_calls" if teve else "length" if p["r"]["motivo"] == "length" and not sep.acabou else "stop"
